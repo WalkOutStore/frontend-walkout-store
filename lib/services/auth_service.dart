@@ -21,7 +21,8 @@ class CurrentUser {
 }
 
 class AuthService {
-  /* -------- existing methods -------- */
+  CurrentUser? _currentUserCache;
+
   Future<bool> registerUser(String phoneNumber) async {
     final url = Uri.parse("${AppConfig.baseUrl}/auth/register");
     try {
@@ -52,6 +53,7 @@ class AuthService {
         final String token = data["access_token"];
         final prefs = await SharedPreferences.getInstance();
         await prefs.setString("auth_token", token);
+        _currentUserCache = null; // Clear cache on new login
         return token;
       }
       return null;
@@ -60,30 +62,44 @@ class AuthService {
     }
   }
 
-  Future<CurrentUser?> getCurrentUser({bool forceRefresh = false}) async {
-  final prefs = await SharedPreferences.getInstance();
-  final String? token = prefs.getString("auth_token");
-  if (token == null) return null;
-
-  final url = Uri.parse("${AppConfig.baseUrl}/users/me");
-  try {
-    final response = await http.get(
-      url,
-      headers: {"Authorization": "Bearer $token"},
-    );
-    if (response.statusCode == 200) {
-      return CurrentUser.fromJson(json.decode(response.body));
-    }
-    if (response.statusCode == 401) {
-      await prefs.remove("auth_token");
-    }
-    return null;
-  } catch (e) {
-    return null;
+  Future<void> logout() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove("auth_token");
+    _currentUserCache = null; // Clear cache on logout
   }
-}
 
-  /* -------- NEW method inside AuthService -------- */
+  Future<CurrentUser?> getCurrentUser({bool forceRefresh = false}) async {
+    if (_currentUserCache != null && !forceRefresh) {
+      return _currentUserCache;
+    }
+
+    final prefs = await SharedPreferences.getInstance();
+    final String? token = prefs.getString("auth_token");
+    if (token == null) return null;
+
+    final url = Uri.parse("${AppConfig.baseUrl}/users/me");
+    try {
+      final response = await http.get(
+        url,
+        headers: {"Authorization": "Bearer $token"},
+      );
+      if (response.statusCode == 200) {
+        _currentUserCache = CurrentUser.fromJson(json.decode(response.body));
+        return _currentUserCache;
+      }
+      if (response.statusCode == 401) {
+        await prefs.remove("auth_token");
+        _currentUserCache = null; // Clear cache on unauthorized
+        throw Exception("Unauthorized: Token expired or invalid.");
+      }
+      return null;
+    } catch (e) {
+      _currentUserCache = null; // Clear cache on error
+      rethrow; // Re-throw the exception to be caught by calling function
+    }
+  }
+
+  
   Future<bool> updatePaymentToken(String token) async {
     final prefs = await SharedPreferences.getInstance();
     final String? authToken = prefs.getString('auth_token');
@@ -99,7 +115,15 @@ class AuthService {
         },
         body: json.encode({'payment_token': token}),
       );
-      return response.statusCode == 200;
+      if (response.statusCode == 200) {
+        // After successful update, refresh the current user data
+        // This ensures HomeScreen gets the updated paymentToken status
+        _currentUserCache = await getCurrentUser(forceRefresh: true);
+        return true;
+      } else {
+        print("Failed to update payment token. Status: ${response.statusCode}, Body: ${response.body}");
+        return false;
+      }
     } catch (e) {
       print("Error updating payment token: $e");
       return false;

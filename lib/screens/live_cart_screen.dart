@@ -1,5 +1,5 @@
-// lib/screens/live_cart_screen.dart
 import 'package:flutter/material.dart';
+import 'package:google_fonts/google_fonts.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 import 'dart:convert';
 
@@ -13,22 +13,18 @@ class LiveCartScreen extends StatefulWidget {
 
 class _LiveCartScreenState extends State<LiveCartScreen> {
   late final WebSocketChannel channel;
-  
   final String _baseUrl = "http://192.168.197.142:8000";
 
   @override
   void initState() {
     super.initState();
-    
-    // تحويل الـ HTTP إلى WebSocket URL
     final httpUri = Uri.parse(_baseUrl);
     final wsUrl = Uri(
-      scheme: httpUri.scheme == "https" ? "wss" : "ws", // دعم wss لو كنت تستخدم HTTPS
+      scheme: httpUri.scheme == "https" ? "wss" : "ws",
       host: httpUri.host,
       port: httpUri.port,
       path: '/ws/cart/${widget.sessionId}',
     );
-
     channel = WebSocketChannel.connect(wsUrl);
   }
 
@@ -36,15 +32,26 @@ class _LiveCartScreenState extends State<LiveCartScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: Text("Live Cart (Session #${widget.sessionId})"),
+        title: Text(
+          "السلة المباشرة (جلسة #${widget.sessionId})",
+          style: GoogleFonts.ibmPlexSansArabic(
+            fontWeight: FontWeight.w600,
+            fontSize: 20,
+          ),
+        ),
+        centerTitle: true,
       ),
       body: StreamBuilder(
         stream: channel.stream,
         builder: (context, snapshot) {
           if (snapshot.hasError) {
-            return const Center(child: Text("Connection Error. Please try again."));
+            return Center(
+              child: Text(
+                "خطأ في الاتصال. حاول مرة أخرى.",
+                style: Theme.of(context).textTheme.bodyMedium,
+              ),
+            );
           }
-
           if (snapshot.connectionState == ConnectionState.waiting || !snapshot.hasData) {
             return const Center(
               child: Column(
@@ -52,17 +59,18 @@ class _LiveCartScreenState extends State<LiveCartScreen> {
                 children: [
                   CircularProgressIndicator(),
                   SizedBox(height: 16),
-                  Text("Waiting for cart updates..."),
+                  Text(
+                    "في انتظار تحديثات السلة...",
+                    style: TextStyle(fontFamily: 'IBMPlexSansArabic'),
+                  ),
                 ],
               ),
             );
           }
-
           try {
             final cartData = json.decode(snapshot.data);
             final List<dynamic> items = cartData['items'];
             final double total = (cartData['current_total'] as num).toDouble();
-
             return Column(
               children: [
                 Expanded(
@@ -70,11 +78,24 @@ class _LiveCartScreenState extends State<LiveCartScreen> {
                     itemCount: items.length,
                     itemBuilder: (context, index) {
                       final item = items[index];
-                      return ListTile(
-                        leading: const Icon(Icons.shopping_basket),
-                        title: Text(item['name'] ?? 'Unknown Item'),
-                        subtitle: Text("Quantity: ${item['quantity']}"),
-                        trailing: Text("${(item['price'] as num).toStringAsFixed(2)} \$"),
+                      return Card(
+                        child: ListTile(
+                          leading: const Icon(Icons.shopping_basket, color: Color(0xFF1A237E)),
+                          title: Text(
+                            item['name'] ?? 'منتج غير معروف',
+                            style: Theme.of(context).textTheme.titleLarge,
+                          ),
+                          subtitle: Text(
+                            "الكمية: ${item['quantity']}",
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                          trailing: Text(
+                            "${(item['price'] as num).toStringAsFixed(2)} \$",
+                            style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                                  color: const Color(0xFF1A237E),
+                                ),
+                          ),
+                        ),
                       );
                     },
                   ),
@@ -82,14 +103,19 @@ class _LiveCartScreenState extends State<LiveCartScreen> {
                 Padding(
                   padding: const EdgeInsets.all(24.0),
                   child: Text(
-                    "Total: ${total.toStringAsFixed(2)} \$",
-                    style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
+                    "الإجمالي: ${total.toStringAsFixed(2)} \$",
+                    style: Theme.of(context).textTheme.displayLarge,
                   ),
                 ),
               ],
             );
           } catch (e) {
-            return const Center(child: Text("Invalid data received from server."));
+            return Center(
+              child: Text(
+                "بيانات غير صالحة من الخادم.",
+                style: Theme.of(context).textTheme.bodyMedium,
+              ),
+            );
           }
         },
       ),

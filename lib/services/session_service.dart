@@ -7,13 +7,13 @@ import 'auth_service.dart';
 class SessionService {
   final _authService = AuthService();
 
-  /// يبدأ جلسة تسوق جديدة للمستخدم الحالي.
+  
   Future<int?> startSession() async {
     final prefs = await SharedPreferences.getInstance();
     final String? token = prefs.getString('auth_token');
     if (token == null) throw Exception('User not authenticated.');
 
-    // جلب بيانات المستخدم من التوكن
+   
     final currentUser = await _authService.getCurrentUser();
     if (currentUser == null) {
       throw Exception('Could not fetch current user data.');
@@ -35,7 +35,7 @@ class SessionService {
 
       if (response.statusCode == 201) {
         final data = json.decode(response.body);
-        return data['id']; // إرجاع معرف الجلسة الجديدة
+        return data['id']; 
       } else {
         print('Failed to start session: ${response.statusCode} - ${response.body}');
         return null;
@@ -46,7 +46,7 @@ class SessionService {
     }
   }
 
-  /// يتحقق من وجود جلسة نشطة للمستخدم.
+  
   Future<int?> getActiveSession() async {
     final prefs = await SharedPreferences.getInstance();
     final String? token = prefs.getString('auth_token');
@@ -62,9 +62,9 @@ class SessionService {
 
       if (response.statusCode == 200) {
         final data = json.decode(response.body);
-        return data['id']; // إرجاع معرف الجلسة الحالية
+        return data['id']; 
       } else if (response.statusCode == 404) {
-        // لا توجد جلسة نشطة
+        
         return null;
       } else {
         print('Error checking active session: ${response.statusCode} - ${response.body}');

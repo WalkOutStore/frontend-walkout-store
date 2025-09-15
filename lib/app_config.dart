@@ -1,5 +1,4 @@
 // lib/app_config.dart
 class AppConfig {
-  // رابط السيرفر المستضيف للتطبيق
-  static const String baseUrl = "https://walkout-1.onrender.com";
+  static const String baseUrl =  "http://127.0.0.1:8000";
 }

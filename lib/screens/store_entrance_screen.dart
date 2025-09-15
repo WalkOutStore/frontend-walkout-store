@@ -1,9 +1,11 @@
+// lib/screens/store_entrance_screen.dart
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:local_auth/local_auth.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../services/session_service.dart';
+import '../services/auth_service.dart'; // <-- استيراد ضروري
 import 'live_cart_screen.dart';
 
 class StoreEntranceScreen extends StatefulWidget {
@@ -16,69 +18,76 @@ class StoreEntranceScreen extends StatefulWidget {
 class _StoreEntranceScreenState extends State<StoreEntranceScreen> {
   final LocalAuthentication auth = LocalAuthentication();
   final SessionService _sessionService = SessionService();
-
-  bool _isLoading = false;
+  final AuthService _authService = AuthService(); // <-- خدمة التحقق من المستخدم
+  bool _isLoading = true;
   String? _userJwtToken;
-  int? _currentSessionId;
 
   @override
   void initState() {
     super.initState();
-    _initialize();
+    _loadToken();
   }
 
-  Future<void> _initialize() async {
-    await _loadToken();
-    await _prepareSession();
-  }
-
+  // تحميل توكن الدخول (JWT) عند فتح الشاشة
   Future<void> _loadToken() async {
     final prefs = await SharedPreferences.getInstance();
-    if (!mounted) return; // ← guard
+    if (!mounted) return;
     setState(() {
       _userJwtToken = prefs.getString("auth_token");
+      _isLoading = false;
     });
   }
 
-  Future<void> _prepareSession() async {
-    final sessionId = await _sessionService.getActiveSession();
-    if (!mounted) return; // ← guard
-    setState(() {
-      _currentSessionId = sessionId;
-    });
-  }
-
+  // المصادقة بالبصمة وبدء الجلسة
   Future<void> _authenticateAndStartSession() async {
     setState(() => _isLoading = true);
 
+    // 1. المصادقة بالبصمة
     bool authenticated = false;
     try {
       authenticated = await auth.authenticate(
-        localizedReason: "Please authenticate to start shopping",
+        localizedReason: "يرجى المصادقة لبدء التسوق",
         options: const AuthenticationOptions(stickyAuth: true),
       );
-    } catch (_) {}
+    } on PlatformException catch (e) {
+      print("خطأ في المصادقة: ${e.message}");
+    }
 
-    if (!mounted) {
+    if (!mounted || !authenticated) {
+      setState(() => _isLoading = false);
       return;
     }
-    setState(() => _isLoading = false);
 
-    if (!authenticated) return;
-
-    int? sessionId = _currentSessionId;
-    if (sessionId == null) {
-      sessionId = await _sessionService.startSession();
+    // 2. التحقق من وجود وسيلة دفع
+    final currentUser = await _authService.getCurrentUser();
+    if (currentUser == null || currentUser.paymentToken == null) {
+      if (!mounted) return;
+      setState(() => _isLoading = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text("يرجى إضافة وسيلة دفع من ملفك الشخصي أولاً."),
+          backgroundColor: Colors.red,
+        ),
+      );
+      return; // أوقف العملية هنا
     }
 
-    if (!mounted) return; // ← guard
+    // 3. إذا كانت وسيلة الدفع موجودة، ابدأ الجلسة
+    final int? sessionId = await _sessionService.startSession();
+
+    if (!mounted) return;
+    setState(() => _isLoading = false);
+
     if (sessionId != null) {
       Navigator.of(context).push(
-        MaterialPageRoute(builder: (_) => LiveCartScreen(sessionId: sessionId!)),
+        MaterialPageRoute(builder: (context) => LiveCartScreen(sessionId: sessionId)),
       );
     } else {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text("Could not start session")),
+        const SnackBar(
+          content: Text("تعذر بدء الجلسة. قد تكون لديك جلسة نشطة بالفعل."),
+          backgroundColor: Colors.red,
+        ),
       );
     }
   }
@@ -86,7 +95,7 @@ class _StoreEntranceScreenState extends State<StoreEntranceScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text("Store Entry")),
+      appBar: AppBar(title: const Text("دخول المتجر")),
       body: Center(
         child: _isLoading
             ? const CircularProgressIndicator()
@@ -94,37 +103,45 @@ class _StoreEntranceScreenState extends State<StoreEntranceScreen> {
                 padding: const EdgeInsets.all(32.0),
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     const Text(
-                      "Scan QR at the gate, then confirm entry.",
+                      "امسح رمز QR عند البوابة، ثم أكد الدخول.",
                       textAlign: TextAlign.center,
                       style: TextStyle(fontSize: 18),
                     ),
                     const SizedBox(height: 20),
-                    if (_currentSessionId != null)
-                      QrImageView(
-                        data: _currentSessionId.toString(),
-                        version: QrVersions.auto,
-                        size: 220.0,
+                    // عرض رمز QR الخاص بالمستخدم
+                    if (_userJwtToken != null)
+                      Card(
+                        elevation: 4,
+                        child: Padding(
+                          padding: const EdgeInsets.all(16.0),
+                          child: QrImageView(
+                            data: _userJwtToken!,
+                            version: QrVersions.auto,
+                            size: 220.0,
+                          ),
+                        ),
                       )
                     else
-                      const Text(
-                        "No active session found.",
-                        style: TextStyle(color: Colors.red),
+                      const Center(
+                        child: Text(
+                          "لم يتم العثور على توكن الدخول. يرجى تسجيل الدخول مرة أخرى.",
+                          style: TextStyle(color: Colors.red),
+                        ),
                       ),
                     const SizedBox(height: 40),
                     ElevatedButton.icon(
                       icon: const Icon(Icons.fingerprint, size: 28),
                       label: const Text(
-                        "Confirm Entry",
+                        "تأكيد الدخول",
                         style: TextStyle(fontSize: 18),
                       ),
                       style: ElevatedButton.styleFrom(
                         minimumSize: const Size(double.infinity, 50),
                       ),
-                      onPressed: _userJwtToken != null
-                          ? _authenticateAndStartSession
-                          : null,
+                      onPressed: _userJwtToken != null ? _authenticateAndStartSession : null,
                     ),
                   ],
                 ),
